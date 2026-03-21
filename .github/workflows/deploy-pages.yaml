@@ -1,0 +1,120 @@
+name: Deploy static content to Pages
+
+on:
+  schedule:
+    - cron: '06 0 * * *'
+
+  # Allows you to run this workflow manually from the Actions tab
+  workflow_dispatch:
+
+# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+# Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
+# However, do NOT cancel in-progress runs as we want to allow these production deployments to complete.
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  update-branch:
+    runs-on: ubuntu-latest
+    outputs:
+      has_changes: ${{ steps.check.outputs.has_changes }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: chore/all-my-stuffs
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Set up upstream remote
+        run: |
+          git remote add upstream https://github.com/sharevb/it-tools.git || true
+          git fetch upstream chore/all-my-stuffs
+
+      - name: Check and update from upstream
+        id: check
+        run: |
+          CHANGES=$(git log HEAD..upstream/chore/all-my-stuffs --oneline)
+          if [ -z "$CHANGES" ]; then
+            echo "has_changes=false" >> $GITHUB_OUTPUT
+            echo "No changes from upstream."
+          else
+            echo "has_changes=true" >> $GITHUB_OUTPUT
+            echo "Changes detected, merging..."
+            git checkout upstream/chore/all-my-stuffs
+            git push origin chore/all-my-stuffs --force-with-lease
+          fi
+
+  # Single deploy job since we're just deploying
+  deploy:
+    needs: update-branch
+    if: needs.update-branch.outputs.has_changes == 'true' || github.event_name == 'workflow_dispatch'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: chore/all-my-stuffs
+          fetch-depth: 0
+
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Set up upstream remote
+        run: |
+          git remote add upstream https://github.com/sharevb/it-tools.git || true
+          git fetch upstream chore/all-my-stuffs
+          git fetch origin hdd-calc-table fix/tooltip
+
+      - name: Create and merge release tag
+        run: |
+          DATE=$(date +'%Y-%m-%d')
+          git checkout chore/all-my-stuffs
+          git checkout -b "merged-$DATE"
+          git diff upstream/chore/all-my-stuffs...origin/hdd-calc-table | git apply --3way
+          git commit -am "Merge hdd-calc-table into $DATE"
+          git diff upstream/chore/all-my-stuffs...origin/fix/tooltip | git apply --3way
+          git commit -am "Merge fix/tooltip into $DATE"
+          git push origin "merged-$DATE" --force
+
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+
+      - uses: pnpm/action-setup@v5
+        name: Install pnpm
+        id: pnpm-install
+        with:
+          run_install: true
+
+      - name: Build
+        run: |
+          BASE_URL="/it-tools/" pnpm build
+          cp dist/index.html dist/404.html
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: './dist'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
