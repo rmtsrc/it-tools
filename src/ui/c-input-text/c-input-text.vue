@@ -1,4 +1,6 @@
 <script lang="ts" setup>
+import { type Ref, computed, nextTick, onMounted, ref, toRefs, watch } from 'vue';
+import { useVModel } from '@vueuse/core';
 import { useAppTheme } from '../theme/themes';
 import { useTheme } from './c-input-text.theme';
 import { generateRandomId } from '@/utils/random';
@@ -25,7 +27,7 @@ const props = withDefaults(
     autocorrect?: 'on' | 'off' | string
     spellcheck?: 'true' | 'false' | boolean
     rawText?: boolean
-    type?: 'text' | 'password'
+    type?: 'text' | 'password' | 'number'
     multiline?: boolean
     rows?: number | string
     maxRows?: number | string
@@ -66,7 +68,7 @@ const props = withDefaults(
 );
 
 const emit = defineEmits(['update:value']);
-const value = useVModel(props, 'value', emit);
+const vModelValue = useVModel(props, 'value', emit);
 const showPassword = ref(false);
 
 const { id, placeholder, label, validationRules, labelPosition, labelWidth, labelAlign, autosize, readonly, disabled, clearable, type, multiline, rows, maxRows, rawText, autofocus, monospace, pasteHtml } = toRefs(props);
@@ -75,7 +77,7 @@ const validation
   = props.validation
   ?? useValidation({
     rules: validationRules,
-    source: value,
+    source: vModelValue,
     watch: props.validationWatch,
   });
 
@@ -102,14 +104,14 @@ function onPasteInputHtml(evt: ClipboardEvent) {
   const textHtmlData = evt.clipboardData?.getData('text/html');
   if (textHtmlData && textHtmlData !== '') {
     evt.preventDefault();
-    value.value = textHtmlData;
+    vModelValue.value = textHtmlData;
     return true;
   }
   return false;
 }
 
 watch(
-  [value, autosize, multiline, maxRows, inputWrapperRef, textareaRef],
+  [vModelValue, autosize, multiline, maxRows, inputWrapperRef, textareaRef],
   () => nextTick(() => {
     if (props.multiline && autosize.value) {
       resizeTextarea();
@@ -161,7 +163,7 @@ function resizeTextarea() {
     return; // cannot chnge textarea if element is not available
   }
 
-  if (!multiline) {
+  if (!multiline.value) {
     return; // textarea wont be displayed if multiline === false
   }
 
@@ -198,7 +200,9 @@ const htmlInputType = computed(() => {
   if (props.type === 'password' && !showPassword.value) {
     return 'password';
   }
-
+  if (props.type === 'number') {
+    return 'number';
+  }
   return 'text';
 });
 
@@ -252,7 +256,7 @@ defineExpose({
           v-if="multiline"
           :id="id"
           ref="textareaRef"
-          v-model="value"
+          v-model="vModelValue"
           class="input"
           :class="{
             'leading-5 !font-mono': monospace,
@@ -273,7 +277,7 @@ defineExpose({
           v-else
           :id="id"
           ref="inputRef"
-          v-model="value"
+          v-model="vModelValue"
           :type="htmlInputType"
           class="input"
           :class="{
@@ -291,7 +295,7 @@ defineExpose({
           @paste="onPasteInputHtml"
         >
 
-        <c-button v-if="clearable && value" variant="text" circle size="small" @click="value = ''">
+        <c-button v-if="clearable && vModelValue" variant="text" circle size="small" @click="vModelValue = ''">
           <icon-mdi-close />
         </c-button>
 
